@@ -1,19 +1,20 @@
 import yfinance as yf
 
-# Download HDFC and ICICI data
+# Download 5 years of daily data for HDFC Bank, ICICI Bank, and Bank Nifty
+# Bank Nifty is used as a benchmark to understand sector-level movement
 tickers = ["HDFCBANK.NS", "ICICIBANK.NS", "^NSEBANK"]
 data = yf.download(tickers, period="5y")
 # Save to CSV
 data.to_csv("banks_5yrs.csv")
+
 #==============================
-# Importing necessary libraries for data manipulation and visualization
+# Importing necessary libraries for data manipulation and visualisation
 #==============================
 
 import matplotlib
-#We are specifying the backend for matplotlib to be TkAgg to ensure compatibility with Tkinter GUI
-#This is important for rendering plots in certain environments.
+# Using TkAgg backend to avoid rendering issues in some local environments
 matplotlib.use("TkAgg")
-#Here we are importing the pyplot module from matplotlib for plotting graphs and visualizations
+#Here we are importing the pyplot module from matplotlib for plotting graphs and visualisations
 import matplotlib.pyplot as plt
 
 # ===============================
@@ -21,18 +22,23 @@ import matplotlib.pyplot as plt
 # ===============================
 
 import pandas as pd
-# Load filtered CSV
+# Load the saved CSV file and parse the date column as index
 df = pd.read_csv("banks_5yrs.csv", index_col=0, parse_dates=True)
-# Convert to numeric (coerce errors to NaN) 
+
+# Convert all values to numeric format
+# Any unexpected strings or missing values are coerced to NaN
 df = df.apply(pd.to_numeric, errors="coerce")
 print(df.columns)
-# Example: only closing prices
+# Extract closing prices for individual assets
+# Due to multiple tickers, yfinance appends suffixes like Close, Close.1, Close.2
 hdfc_close = df["Close"]       # HDFC Bank
 icici_close = df["Close.1"]    # ICICI Bank
 banknifty_close = df["Close.2"] # Bank Nifty
 print(hdfc_close.head())
 print(icici_close.head())
 print(banknifty_close.head())
+
+# Rename columns to make later analysis and plotting more readable
 df.rename(columns={ 
     "Price": "Date",
     "Close": "HDFC_Close", 
@@ -44,8 +50,8 @@ df.rename(columns={
 # Plot closing prices
 # ==============================
 
-#We are plotting the closing prices of HDFC, ICICI, and Bank Nifty on the same graph for comparison
-#This visualization helps to see how the stock prices of all three have changed over time.
+# Plot closing prices of HDFC and ICICI on the same axis
+# Bank Nifty is plotted on a secondary axis since it is an index with a different scale
 plt.figure(figsize=(12,6))
 plt.plot(hdfc_close, label="HDFC Bank") 
 plt.plot(icici_close, label="ICICI Bank") 
@@ -53,7 +59,7 @@ plt.ylabel("Stock Price (INR)")
 plt.xlabel("Date") 
 plt.legend() 
 plt.twinx() 
-# second y-axis 
+# Secondary axis for Bank Nifty
 plt.plot(banknifty_close, color="green", label="Bank Nifty") 
 plt.ylabel("Index Value") 
 plt.legend(loc="lower right") 
@@ -64,7 +70,9 @@ print(df.dtypes)
 # ==============================
 # Moving Averages
 # ==============================
-
+# Calculate moving averages to observe medium and long-term trends
+# 50-day MA reflects short to medium-term momentum
+# 200-day MA reflects long-term trend direction
 df["HDFC_MA50"] = df["HDFC_Close"].rolling(window=50).mean()
 df["HDFC_MA200"] = df["HDFC_Close"].rolling(window=200).mean()
 df["ICICI_MA50"] = df["ICICI_Close"].rolling(window=50).mean()
@@ -87,13 +95,13 @@ plt.show()
 # ==============================
 
 import numpy as np 
-#Beta vs Bank Nifty
-#Beta measures a stock’s sensitivity to market movements.
-#It tells you how much a stock tends to move relative to its benchmark index
-# Select only the 'Close' prices for all tickers 
+# Calculate daily percentage returns
+# Returns are more useful than prices for risk and performance comparison
 close_data = data.loc[:, "Close"]
 returns = close_data.pct_change().dropna() 
-# Covariance matrix
+
+# Compute beta relative to Bank Nifty
+# Beta shows how sensitive a stock is to market movements
 cov_matrix = returns.cov()
 beta_hdfc = cov_matrix.loc["HDFCBANK.NS","^NSEBANK"] / returns["^NSEBANK"].var()
 beta_icici = cov_matrix.loc["ICICIBANK.NS","^NSEBANK"] / returns["^NSEBANK"].var() 
@@ -112,18 +120,17 @@ print(f"Bank Nifty Beta vs Bank Nifty: {beta_banknifty}")
 close_data = data["Close"]
 returns = close_data.pct_change().dropna()
 
-#Monthly returns
+# Daily and monthly returns are analysed separately
+# Monthly returns smooth short-term noise and highlight broader trends
 monthly_returns = close_data.resample("ME").last().pct_change().dropna() 
 
-#Standard deviation of returns
-#This measures the volatility of the stock returns over daily and monthly periods
+# Volatility measured using standard deviation
 # A higher standard deviation indicates higher volatility.
 std_daily = returns.std() 
 std_monthly = monthly_returns.std()
 
-#Sharpe Ratio (assuming risk-free rate ~0 for simplicity) 
-#The Sharpe Ratio measures the risk-adjusted return of the stock
-# A higher Sharpe Ratio indicates better risk-adjusted performance.
+# Sharpe ratio used to compare risk-adjusted returns
+# Risk-free rate is assumed to be ~0 for simplicity
 sharpe_daily = returns.mean() / returns.std() 
 sharpe_monthly = monthly_returns.mean() / monthly_returns.std()
 print("\n--- Daily Returns Std Dev ---") 
@@ -162,11 +169,8 @@ plt.show()
 # ==============================
 # Correlation & Cointegration
 # ==============================
-#correlation shows short‑term co‑movement, cointegration checks long‑term equilibrium
-#Rolling correlation → “They move together most of the time, but correlation dips around macro events (policy changes, crises).”
-#Correlation between 0 and +1 → Positive relationship. They tend to move in the same direction (strength depends on how close to +1).
-#If correlation = ‑0.5, when HDFC rises, ICICI often falls, but not perfectly.
-#Rolling correlation shows when they move together or diverge.
+# Rolling correlation captures how the relationship between the two banks
+# changes over time rather than assuming it is constant
 # 30-day rolling correlation
 rolling_corr_30 = returns["HDFCBANK.NS"].rolling(30).corr(returns["ICICIBANK.NS"])
 # 90-day rolling correlation
@@ -183,20 +187,8 @@ plt.legend()
 plt.grid(True)
 plt.show()
 
-#Cointegration Test 
-#Cointegration shows whether they’re fundamentally tied over the long run.
-
-#Cointegration → “Despite short‑term divergence, they revert to a long‑term equilibrium.”
-#If cointegration exists (p‑value < 0.05):
-#-Suggests the banks move together long‑term.
-#-Useful for pairs trading: if one diverges too far, you expect mean reversion.
-#-Confirms they’re exposed to similar macro forces.
-
-#If cointegration does not exist (p‑value > 0.05):
-#They may share short‑term correlation but not a stable equilibrium.
-#Indicates structural differences (e.g., loan book composition, capital adequacy, management strategy).
-#You’d treat them as separate bets rather than interchangeable exposures.
-
+# Cointegration test checks whether the stocks share a long-term equilibrium
+# Even if short-term movements differ, cointegration suggests they converge over time
 from statsmodels.tsa.stattools import coint
 # Run cointegration test
 hdfc = close_data["HDFCBANK.NS"]
@@ -219,6 +211,8 @@ print(f"Cointegration test p-value: {pvalue:.4f}")
 plt.figure(figsize=(12,8)) 
 plt.plot(data["Close"]["HDFCBANK.NS"], label="HDFC Bank") 
 plt.plot(data["Close"]["ICICIBANK.NS"], label="ICICI Bank") 
+# RBI policy announcements often impact banking stocks
+# Vertical lines mark key policy dates to visually inspect price reactions
 event_dates = [
     "2022-05-04",  # Rate hike begins
     "2022-06-08",
@@ -249,7 +243,8 @@ plt.show()
 # ==============================
 # Portfolio Simulation
 # ==============================
-
+# Create a simple equal-weight portfolio
+# This helps test whether diversification improves risk-adjusted returns
 weights = np.array([0.5, 0.5])
 prices = pd.concat([hdfc_close, icici_close], axis=1)
 prices.columns = ["HDFC", "ICICI"]
